@@ -87,7 +87,21 @@ info "Configuration"
 if [ ! -f "$ENV_FILE" ]; then
   if [ -f ".env.example" ]; then
     cp .env.example "$ENV_FILE"
-    log "No '$ENV_FILE' found: created it from .env.example (defaults are fine)."
+    # Replace the public default database passwords with random ones. Hex
+    # only, so they need no percent-encoding in the services' DSNs. Done only
+    # here, when the env-file is new: the migrations create the roles with
+    # these values on the first start.
+    for var in POSTGRES_PASSWORD POSTGRES_APP_RW_PASSWORD POSTGRES_APP_RO_PASSWORD \
+               POSTGRES_MD_RW_PASSWORD POSTGRES_MD_RO_PASSWORD; do
+      secret=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+      sed -i.bak "s/^${var}=.*/${var}=${secret}/" "$ENV_FILE"
+    done
+    rm -f "$ENV_FILE.bak"
+    chmod 600 "$ENV_FILE"
+    log "No '$ENV_FILE' found: created it from .env.example with random database passwords."
+    log "  (The service-role passwords are applied on every start. An existing"
+    log "   postgres_data volume keeps its old superuser password: put that value back"
+    log "   in POSTGRES_PASSWORD, or see docs/configuration.md to change it.)"
   else
     err "Neither $ENV_FILE nor .env.example present in $SCRIPT_DIR."
     exit 1

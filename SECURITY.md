@@ -43,9 +43,10 @@ Quantra is built to run on your own machine for one person.
   names (same `ALLOWED_HOSTS` as the API).
 - **Database passwords** come from `.env` (`POSTGRES_PASSWORD`,
   `POSTGRES_APP_RW_PASSWORD`, `POSTGRES_APP_RO_PASSWORD`,
-  `POSTGRES_MD_RW_PASSWORD`, `POSTGRES_MD_RO_PASSWORD`). The defaults are
-  public; change them before Postgres is reachable from anywhere but this
-  machine. The service-role passwords are re-applied on every start; the
+  `POSTGRES_MD_RW_PASSWORD`, `POSTGRES_MD_RO_PASSWORD`). The release
+  installers (`install.sh`, `install-offline.sh`) write random ones when they
+  create `.env`. The defaults in `.env.example` are public; replace them if
+  you create `.env` by hand. The service-role passwords are re-applied on every start; the
   superuser password only when the data volume is created (see
   [docs/configuration.md](docs/configuration.md)).
 - **The cron sidecar (`ofelia`) mounts the Docker socket.** That gives it
