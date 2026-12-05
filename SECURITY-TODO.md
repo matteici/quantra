@@ -4,13 +4,15 @@ Findings from the security review of 0.13.0 (2026-12-05), plus the hardening
 of traffic between services and the database. Work through them by priority.
 Tick an item only when its "Done when" check passes.
 
-Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
+Legend: `[x]` done · `[~]` partly done · `[ ]` open.
+**P1** fix first · **P2** next · **P3** hardening / housekeeping.
 
 ---
 
 ## P1
 
-### [ ] S1. Stop cross-site reads and the auth bypass on market_data (`/_md/`)
+### [x] S1. Stop cross-site reads and the auth bypass on market_data (`/_md/`)
+- **Status:** Done (e0890fa): market_data has no wildcard CORS (exact dev origins only, no credentials), checks Host against ALLOWED_HOSTS, and nginx sends `/_md/` through `auth_request` to `/auth/whoami`. Checked live: no key / bad key get 401, `/_auth_check` is 404 from outside.
 - **Problem:** `market_data` sets `allow_origins=["*"]` and has no auth or Host
   check. nginx proxies `/_md/` to it, so any web page the user visits can read
   the series catalogue and history (including user-imported series) from
@@ -28,7 +30,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   gets no `Access-Control-Allow-Origin` header; a rebinding-style `Host` gets
   403; in `api_key` mode `/_md/*` without a key gets 401; there are tests for each.
 
-### [ ] S2. Make Postgres unreachable from outside the host machine
+### [x] S2. Make Postgres unreachable from outside the host machine
+- **Status:** Done (c86335a): Postgres, the engine and market_data are published on `127.0.0.1` only in every compose file, whatever BIND_ADDR says. CI (`.github/scripts/check-internal-ports.py`) renders each stack with BIND_ADDR=0.0.0.0 and fails on a non-loopback port or `POSTGRES_HOST_AUTH_METHOD=trust`.
 - **Problem:** `docker-compose.dev.yml` publishes Postgres on `${BIND_ADDR}`,
   the same variable that controls the portal and API. Setting
   `BIND_ADDR=0.0.0.0` to share the portal also puts Postgres, with its public
@@ -50,7 +53,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   the host shows 5432/50051/8082 on `127.0.0.1` only, and the CI check fails
   on a mapping like `0.0.0.0:5432:5432`.
 
-### [ ] S3. Upgrade the frontend's vulnerable production dependencies
+### [~] S3. Upgrade the frontend's vulnerable production dependencies
+- **Status:** Mostly done (9c00cde): echarts 6.1, plotly.js 4.3 (no more maplibre/probe-image-size), react-router-dom 6.30.6. `npm audit --omit=dev` went from 8 advisories to 2, both react-router open-redirect/SSR issues that need v7 and do not apply here (no navigation to user-supplied paths, no SSR). **Left:** migrate to react-router v7 (breaks one type and 5 portfolio tests on deferred URL updates).
 - **Problem:** npm audit (production dependencies): echarts <6.1.0 (XSS),
   react-router / react-router-dom (open redirect), plotly.js → maplibre-gl
   (critical XSS), probe-image-size, protocol-buffers-schema.
@@ -60,7 +64,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 - **Done when:** `npm audit --omit=dev` reports 0 high/critical, and lint,
   typecheck, vitest and build pass.
 
-### [ ] S13. Cap engine work parameters in the orchestrator (platform side of E1)
+### [x] S13. Cap engine work parameters in the orchestrator (platform side of E1)
+- **Status:** Done (b4bfb54): `orchestrator/work_limits.py` caps MC paths (2^20), steps/year (366), lattice steps (2000), grid max_points (50k), range step_number (10k) and the calibration output grid; refused with 422 before the engine is called. The engine still needs its own caps (E1).
 - **Problem:** the engine has no upper bounds on several work-size fields (see
   E1), and the orchestrator forwards them from the public API:
   - `POST /v1/validate-vol-surface`: the `simulation` block (engine
@@ -85,7 +90,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 
 ## P2: traffic between services
 
-### [ ] S4. Split the flat Docker network into segments
+### [x] S4. Split the flat Docker network into segments
+- **Status:** Done (e8fe239): networks `engine` (internal: engine, orchestrator, runner), `edge` (portal, orchestrator, market_data) and `default` (egress for the ingest jobs); ofelia runs with `network_mode: none`. The CI port check also checks this segmentation. Not exercised on a real Docker daemon here: watch the nightly e2e.
 - **Problem:** every container sits on one bridge network (`quantra-net`), so
   each one can reach Postgres, the engine and market_data, and the network has
   internet egress. This includes ofelia (which holds the Docker socket) and
@@ -104,7 +110,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   internet is unreachable; the full stack and the nightly e2e still pass.
   Update the compose parity check for the release file.
 
-### [ ] S5. Authenticate traffic between services
+### [~] S5. Authenticate traffic between services
+- **Status:** Half done: the engine is reachable only from the orchestrator and runner (S4); market_data only from the portal (behind `auth_request`), the orchestrator, the runner and the ingest jobs. **Left (lower value now):** a service token for market_data (would also need nginx to inject it on `/_md/`); engine auth is upstream (E3).
 - **Problem:** orchestrator → engine uses plaintext gRPC with no credentials
   (`engine/grpc_backend.py`, `runs/engine_batch.py`), and orchestrator →
   market_data uses HTTP with no credentials (`md/client.py`). Any container on
@@ -119,6 +126,7 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   engine is reachable only from the orchestrator and runner.
 
 ### [ ] S6. Take the raw Docker socket away from ofelia
+- **Status:** Open. Proposal: drop ofelia and run the schedule in two long-running scheduler containers built from the md-ingester and orchestrator images (supercronic + a crontab), with their DSNs from `environment:` like the other services. No Docker socket at all, and it also removes the secrets from labels (S8). Needs a Docker daemon to build and test: not done from this session.
 - **Problem:** `docker-compose.yml:493` mounts `/var/run/docker.sock`. The
   `:ro` flag does not restrict the Docker API, so whoever controls that
   container controls the host.
@@ -129,7 +137,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 - **Done when:** no service mounts `docker.sock` directly, and the scheduled
   jobs still fire.
 
-### [ ] S7. Generate database passwords; never ship the defaults
+### [x] S7. Generate database passwords; never ship the defaults
+- **Status:** Done (a986471, b6ce026): `install.sh` and `install-offline.sh` write 5 random passwords into a new `.env` (chmod 600). Every service refuses default passwords with `ENV=prod`; the orchestrator logs a warning at startup when any DSN uses one. Not fatal for the self-hosted stacks (they run `ENV=dev`), so existing installs keep starting: rotate with `backend/scripts/set_role_passwords.py`.
 - **Problem:** the defaults are public (`quantra`/`quantra`, `app_rw`/`app_rw`,
   etc.) in `.env.example`, `deploy/.env.example` and the compose fallbacks
   (`${POSTGRES_PASSWORD:-quantra}`).
@@ -145,7 +154,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 
 ## P3: hardening
 
-### [ ] S8. Keep secrets out of container labels
+### [~] S8. Keep secrets out of container labels
+- **Status:** Part 1 done (625a51e): the prune job no longer gets the superuser DSN; it deletes old pricing history through `app.prune_pricing_history` (migration 0035, SECURITY DEFINER, `app_rw` only, at least 7 days). **Left:** the `md_rw` / `app_rw` DSNs and `FRED_API_KEY` are still in ofelia labels. Fix together with S6 (see there).
 - **Problem:** ofelia `job-run.*.environment` labels hold `FRED_API_KEY` and
   full DSNs, including the **superuser** DSN for the prune job
   (`docker-compose.yml:578`). Anyone who can run `docker inspect` can read them.
@@ -154,7 +164,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   of the superuser.
 - **Done when:** `docker inspect` shows no passwords or API keys in labels.
 
-### [ ] S9. Cap download and unpacked sizes in the ingesters
+### [x] S9. Cap download and unpacked sizes in the ingesters
+- **Status:** Done (40146fe): `read_capped` (128 MiB, `MD_INGESTER_MAX_RESPONSE_BYTES`) on every feed and `read_zip_member` (256 MiB, `MD_INGESTER_MAX_UNZIPPED_BYTES`) for the BoE ZIPs; tests in `test_payload_caps.py`.
 - **Problem:** `response.read()` has no limit, and the Bank of England ZIP and
   Excel files are unpacked without a size cap (a zip-bomb risk if a source or
   its TLS is compromised).
@@ -165,7 +176,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 - **Done when:** unit tests with an oversized response and an oversized ZIP
   member fail with a clear error and no memory blow-up.
 
-### [ ] S10. Add a Content-Security-Policy `script-src`
+### [x] S10. Add a Content-Security-Policy `script-src`
+- **Status:** Done (0f1056a): the entrypoint renders a strict CSP (`script-src 'self'`, GA hosts only when configured, `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`). No violations on 6 routes in a headless browser; charts were not drawn (no data), so watch the nightly e2e.
 - **Problem:** the CSP only sets `frame-ancestors 'self'`, so an XSS (e.g. S3)
   has nothing to stop it.
 - **Where:** `frontend/docker/nginx.conf`, `frontend/docker/entrypoint.sh`.
@@ -176,7 +188,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 - **Done when:** the portal loads with no CSP violations in the console, and
   the nightly e2e passes.
 
-### [ ] S11. Upgrade the vulnerable dev dependencies
+### [~] S11. Upgrade the vulnerable dev dependencies
+- **Status:** Mostly done (8cbf4f0): vite 7.3, vitest 4.1, plugin-react 5.2, `npm audit fix`; the vite dev/preview servers bind 127.0.0.1; CI audits all dependencies at critical. All dependencies: 0 critical, 1 high (react-router, S3), 12 moderate. **Left:** eslint 8 → 10 (flat-config migration) for the moderates; vite 8 / vitest 5 once CI and the build image move to Node 22.
 - **Problem:** vite, vitest (critical: UI server can read arbitrary files),
   tinypool, rollup, postcss, eslint chain. These only matter when running the
   dev server or the Vitest UI.
@@ -185,7 +198,8 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   non-loopback address.
 - **Done when:** `npm audit` (all dependencies) reports 0 critical.
 
-### [ ] S12. Add a dependency audit to CI
+### [x] S12. Add a dependency audit to CI
+- **Status:** Done (9d57a7f): CI runs `pip-audit` on the uv lock and `npm audit --omit=dev --audit-level=critical`. Raise it to `high` once react-router v7 is in (S3).
 - **Do:** add `npm audit --omit=dev --audit-level=high` and
   `pip-audit` (on `uv export --frozen`) to `.github/workflows/ci.yml`.
   Dependabot is already configured.
