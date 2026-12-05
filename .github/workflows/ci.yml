@@ -135,6 +135,9 @@ jobs:
       - name: Release compose mirrors the root compose
         run: python3 .github/scripts/check-compose-parity.py
 
+      - name: Database, engine and market data are published on loopback only
+        run: python3 .github/scripts/check-internal-ports.py
+
       - name: Shellcheck
         run: |
           shellcheck deploy/*.sh .github/scripts/*.sh frontend/docker/entrypoint.sh \

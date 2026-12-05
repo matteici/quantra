@@ -6,7 +6,8 @@
 #   docker compose up -d postgres                       # from backend/
 #   docker compose --profile live-engine up -d          # + the pricing engine
 #
-# Ports bind to ${BIND_ADDR:-127.0.0.1}. The passwords follow the same
+# Ports always bind to 127.0.0.1 (never BIND_ADDR): the database and the
+# engine must not be reachable from another machine. The passwords follow the same
 # variables as the root compose file; the role passwords are created by the
 # migrations (`uv run alembic -n app upgrade head && uv run alembic -n md
 # upgrade head`) with the role name as the default.
@@ -19,7 +20,7 @@ services:
       POSTGRES_USER: quantra
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantra}
     ports:
-      - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -39,7 +40,7 @@ services:
       QUANTRA_REQUEST_BUDGET_MS: ${QUANTRA_REQUEST_BUDGET_MS:-300000}
     command: ${QUANTRA_ENGINE_COMMAND-}
     ports:
-      - "${BIND_ADDR:-127.0.0.1}:${QUANTRA_ENGINE_HOST_PORT:-50051}:50051"
+      - "127.0.0.1:${QUANTRA_ENGINE_HOST_PORT:-50051}:50051"
     profiles: ["live-engine"]
     healthcheck:
       test:
