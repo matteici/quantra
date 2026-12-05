@@ -23,7 +23,7 @@ their defaults). They apply to both `docker-compose.yml` and
 | `MD_MAX_QUOTE_AGE_DAYS` | `10` | A quote whose latest value is older than this many days before the pricing date counts as missing (the error names its latest date). |
 | `TRACE_RETENTION_DAYS` | `30` | The daily `prune` job (03:00 UTC) deletes pricing traces older than this. |
 | `DELETED_RETENTION_DAYS` | empty | When set, `prune` also removes soft-deleted entities deleted longer ago (their version history is kept). |
-| `PRICING_HISTORY_RETENTION_DAYS` | empty | When set, `prune` also removes pricing-history rows older than this (runs as the superuser, the application role cannot delete history). |
+| `PRICING_HISTORY_RETENTION_DAYS` | empty | When set (at least 7), `prune` also removes pricing-history rows older than this, through the `app.prune_pricing_history` database function (the application role cannot otherwise delete history). |
 | `FRED_API_KEY` | empty | Enables the FRED feed. |
 | `QUANTRA_BOE_DATA` | `0` | `1` loads the Bank of England feeds (SONIA fixing, gilt curve, SONIA OIS curve) at boot and daily and seeds the GBP SONIA OIS curve. Off by default: the data is published under the Bank's website terms ([market-data-sources.md](market-data-sources.md#bank-of-england-data-opt-in)). |
 | `FIXINGS_BACKFILL_DAYS` | `730` | Days of the index-fixings series (BoE SONIA with `QUANTRA_BOE_DATA=1`, FRED SOFR and ESTR, synthetic Euribor 6M) the `fixings-backfill` one-shot loads on start. |
@@ -118,5 +118,6 @@ the `ofelia` sidecar (job `prune`). To run it by hand:
 docker compose exec orchestrator python -m quantra_orchestrator prune --dry-run
 ```
 
-The API container has the application role's DSN; pruning pricing history
-also needs `POSTGRES_DSN_ADMIN`, which only the cron job is given.
+The job runs as the application role only; pricing history is deleted
+through the `app.prune_pricing_history` function (migration 0035), which
+refuses a retention under 7 days.

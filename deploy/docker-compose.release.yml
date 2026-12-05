@@ -571,7 +571,7 @@ services:
       ofelia.job-run.prune.image: "${REGISTRY:-ghcr.io/joseprupi}/quantra-orchestrator:${QUANTRA_VERSION:?set QUANTRA_VERSION in .env}"
       ofelia.job-run.prune.command: "python -m quantra_orchestrator prune"
       ofelia.job-run.prune.network: "${QUANTRA_NET_NAME:-quantra-net}"
-      ofelia.job-run.prune.environment: '["POSTGRES_DSN_APP_RW=postgresql+asyncpg://app_rw:${POSTGRES_APP_RW_PASSWORD:-app_rw}@postgres:5432/quantra", "POSTGRES_DSN_ADMIN=postgresql+asyncpg://quantra:${POSTGRES_PASSWORD:-quantra}@postgres:5432/quantra", "TRACE_RETENTION_DAYS=${TRACE_RETENTION_DAYS:-30}", "DELETED_RETENTION_DAYS=${DELETED_RETENTION_DAYS:-}", "PRICING_HISTORY_RETENTION_DAYS=${PRICING_HISTORY_RETENTION_DAYS:-}", "ENV=dev", "LOG_LEVEL=${LOG_LEVEL:-INFO}"]'
+      ofelia.job-run.prune.environment: '["POSTGRES_DSN_APP_RW=postgresql+asyncpg://app_rw:${POSTGRES_APP_RW_PASSWORD:-app_rw}@postgres:5432/quantra", "TRACE_RETENTION_DAYS=${TRACE_RETENTION_DAYS:-30}", "DELETED_RETENTION_DAYS=${DELETED_RETENTION_DAYS:-}", "PRICING_HISTORY_RETENTION_DAYS=${PRICING_HISTORY_RETENTION_DAYS:-}", "ENV=dev", "LOG_LEVEL=${LOG_LEVEL:-INFO}"]'
 
   # portal: the browser UI (nginx). Serves the built app and proxies /v1/ and
   # /auth/ to the orchestrator and /_md/ to market_data, so the browser talks

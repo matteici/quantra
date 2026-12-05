@@ -129,12 +129,13 @@ class OrchestratorSettings(Settings):
     )
     pricing_history_retention_days: int | None = Field(
         default=None,
-        ge=1,
+        ge=7,
         description=(
             "When set, ``prune`` also removes pricing-history rows older than this "
-            "many days (env ``PRICING_HISTORY_RETENTION_DAYS``; needs "
-            "``POSTGRES_DSN_ADMIN`` because the app role cannot delete history). "
-            "Unset keeps history forever."
+            "many days (env ``PRICING_HISTORY_RETENTION_DAYS``, at least 7: the "
+            "database function ``app.prune_pricing_history`` refuses less, since "
+            "the app role may not otherwise delete history). Unset keeps history "
+            "forever."
         ),
     )
     deleted_retention_days: int | None = Field(

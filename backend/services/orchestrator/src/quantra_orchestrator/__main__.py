@@ -11,9 +11,10 @@ settings once and exits (schedule it daily):
   deleted (``POSTGRES_DSN_APP_RW``);
 * with ``DELETED_RETENTION_DAYS`` set, entities soft-deleted longer ago are
   deleted permanently (their audit-trail versions stay);
-* with ``PRICING_HISTORY_RETENTION_DAYS`` set, older pricing-history rows
-  are deleted through ``POSTGRES_DSN_ADMIN`` (the application role is not
-  allowed to delete history).
+* with ``PRICING_HISTORY_RETENTION_DAYS`` set (at least 7), older
+  pricing-history rows are deleted through ``app.prune_pricing_history``, the
+  one way the application role may delete history (migration 0035). The job
+  needs no admin credentials.
 """
 
 from __future__ import annotations
@@ -54,6 +55,25 @@ async def _delete(engine: AsyncEngine, sql: str, days: int, *, dry_run: bool) ->
         return len(result.fetchall()) if dry_run else int(result.rowcount or 0)
 
 
+async def _prune_pricing_history(engine: AsyncEngine, days: int, *, dry_run: bool) -> int:
+    """Delete pricing history older than ``days`` (app role, migration 0035)."""
+
+    async with engine.begin() as conn:
+        if dry_run:
+            result = await conn.execute(
+                text(
+                    "SELECT count(*) FROM app.pricing_history "
+                    "WHERE created_at < now() - make_interval(days => :days)"
+                ),
+                {"days": days},
+            )
+        else:
+            result = await conn.execute(
+                text("SELECT app.prune_pricing_history(:days)"), {"days": days}
+            )
+        return int(result.scalar_one())
+
+
 async def prune(settings: OrchestratorSettings, *, dry_run: bool) -> dict[str, int]:
     """Apply the retention settings once; return the row counts per table."""
 
@@ -82,20 +102,12 @@ async def prune(settings: OrchestratorSettings, *, dry_run: bool) -> dict[str, i
                     # sheet's curve); leave the table for the next run.
                     _log.warning("orchestrator.prune.skipped_referenced", table=spec.table)
                     counts[spec.table] = 0
+        if settings.pricing_history_retention_days is not None:
+            counts["pricing_history"] = await _prune_pricing_history(
+                rw, settings.pricing_history_retention_days, dry_run=dry_run
+            )
     finally:
         await rw.dispose()
-    if settings.pricing_history_retention_days is not None:
-        admin = create_async_engine(settings.require_postgres_dsn_admin())
-        try:
-            counts["pricing_history"] = await _delete(
-                admin,
-                "DELETE FROM app.pricing_history "
-                "WHERE created_at < now() - make_interval(days => :days)",
-                settings.pricing_history_retention_days,
-                dry_run=dry_run,
-            )
-        finally:
-            await admin.dispose()
     return counts
 
 
