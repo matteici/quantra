@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from quantra_common.logging import get_logger
+from quantra_md_ingester.connectors._http import read_capped
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -109,7 +110,7 @@ class FredAdapter:
         url = f"{FRED_BASE_URL}?{urlencode(params)}"
         try:
             with urlopen(url, timeout=self.timeout_seconds) as response:  # noqa: S310 - HTTPS only
-                payload = json.loads(response.read().decode("utf-8"))
+                payload = json.loads(read_capped(response, source="fred").decode("utf-8"))
         except HTTPError as exc:
             msg = f"FRED request failed for series {spec.series_id}: HTTP {exc.code}"
             raise RuntimeError(msg) from exc

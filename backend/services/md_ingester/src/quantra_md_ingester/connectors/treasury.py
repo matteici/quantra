@@ -25,7 +25,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from quantra_common.logging import get_logger
-from quantra_md_ingester.connectors._http import user_agent
+from quantra_md_ingester.connectors._http import read_capped, user_agent
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -247,7 +247,7 @@ class TreasuryAdapter:
             },
         )
         with urlopen(request, timeout=self.timeout_seconds) as response:  # noqa: S310
-            payload = response.read().decode("utf-8", errors="ignore")
+            payload = read_capped(response, source="treasury").decode("utf-8", errors="ignore")
 
         tbody_match = _TBODY_RE.search(payload)
         if not tbody_match:
@@ -291,7 +291,7 @@ class TreasuryAdapter:
             },
         )
         with urlopen(request, timeout=self.timeout_seconds) as response:  # noqa: S310
-            payload = response.read().decode("utf-8", errors="ignore")
+            payload = read_capped(response, source="treasury").decode("utf-8", errors="ignore")
 
         reader = csv.DictReader(StringIO(payload))
         rows: list[tuple[date, dict[str, str]]] = []

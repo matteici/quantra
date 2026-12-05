@@ -23,6 +23,7 @@ from datetime import date
 from typing import Final
 
 from quantra_common.logging import get_logger
+from quantra_md_ingester.connectors._http import read_zip_member
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -64,7 +65,7 @@ def read_workbooks(
             continue
         tried += 1
         try:
-            out.extend(parse(zf.read(name), name))
+            out.extend(parse(read_zip_member(zf, name), name))
         except Exception as exc:
             text = f"{type(exc).__name__}: {exc}"
             failures.append(text)

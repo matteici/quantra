@@ -26,7 +26,7 @@ from openpyxl import load_workbook
 
 from quantra_common.logging import get_logger
 from quantra_md_ingester.connectors._boe_zip import read_workbooks
-from quantra_md_ingester.connectors._http import user_agent
+from quantra_md_ingester.connectors._http import read_capped, user_agent
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -113,7 +113,7 @@ class BoeGovtCurveAdapter:
             headers={"User-Agent": user_agent()},
         )
         with urlopen(request, timeout=self.timeout_seconds) as response:  # noqa: S310
-            data: bytes = response.read()
+            data: bytes = read_capped(response, source="boe_govt_curve")
             return data
 
     def _parse_workbook(

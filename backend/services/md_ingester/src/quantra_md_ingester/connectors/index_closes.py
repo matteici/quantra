@@ -37,7 +37,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from quantra_common.logging import get_logger
-from quantra_md_ingester.connectors._http import user_agent
+from quantra_md_ingester.connectors._http import read_capped, user_agent
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -105,7 +105,7 @@ class IndexClosesAdapter:
         request = Request(spec.url, headers={"User-Agent": user_agent()})  # noqa: S310 - HTTPS
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:  # noqa: S310
-                return bytes(response.read()).decode("utf-8-sig")
+                return read_capped(response, source="index_closes").decode("utf-8-sig")
         except (HTTPError, URLError) as exc:
             msg = f"index history request failed for {spec.vendor_id}: {exc}"
             raise RuntimeError(msg) from exc

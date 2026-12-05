@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from quantra_common.logging import get_logger
-from quantra_md_ingester.connectors._http import user_agent
+from quantra_md_ingester.connectors._http import read_capped, user_agent
 from quantra_md_ingester.models import QuoteRecord
 
 logger = get_logger(__name__)
@@ -96,7 +96,7 @@ class BoeAdapter:
         )
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:  # noqa: S310
-                payload = response.read().decode("utf-8", errors="ignore")
+                payload = read_capped(response, source="boe").decode("utf-8", errors="ignore")
         except HTTPError as exc:
             msg = f"BoE request failed for series {spec.series_code}: HTTP {exc.code}"
             raise RuntimeError(msg) from exc

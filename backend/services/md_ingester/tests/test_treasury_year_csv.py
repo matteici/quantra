@@ -41,7 +41,7 @@ class _Resp:
     def __init__(self, payload: str) -> None:
         self._payload = payload.encode()
 
-    def read(self) -> bytes:
+    def read(self, amt: int = -1) -> bytes:
         return self._payload
 
     def __enter__(self) -> _Resp:

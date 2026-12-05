@@ -189,7 +189,7 @@ def test_ecb_monthly_series_window_reaches_back(monkeypatch: pytest.MonkeyPatch)
         def __exit__(self, *exc: object) -> None:
             return None
 
-        def read(self) -> bytes:
+        def read(self, amt: int = -1) -> bytes:
             return b"TIME_PERIOD,OBS_VALUE\n2026-09,2.1\n"
 
     def fake_urlopen(url: str, timeout: int) -> _Resp:
