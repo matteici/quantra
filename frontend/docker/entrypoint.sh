@@ -66,14 +66,43 @@ window.__QUANTRA_CONFIG__ = {
 };
 EOF
 
-# ── 2. nginx reverse-proxy conf ──────────────────────────────────────────────
+# ── 2. Content-Security-Policy ───────────────────────────────────────────────
+# Scripts only from this origin (plus Google's tag host when analytics is
+# on), so an injected <script> or event handler cannot run. Styles allow
+# inline (Plotly and ECharts inject <style>). connect-src adds the origin of
+# an absolute ORCHESTRATOR_URL / MARKET_DATA_URL, if one is configured.
+origin_of() {
+  printf '%s' "$1" | sed -nE 's#^(https?://[^/]+).*#\1#p'
+}
+CSP_SCRIPT="'self'"
+CSP_CONNECT="'self'"
+CSP_IMG="'self' data: blob:"
+if [ -n "$GA_LINE" ]; then
+  CSP_SCRIPT="$CSP_SCRIPT https://www.googletagmanager.com"
+  CSP_CONNECT="$CSP_CONNECT https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com"
+  CSP_IMG="$CSP_IMG https://*.google-analytics.com https://www.googletagmanager.com"
+fi
+for url in "$ORCHESTRATOR_URL" "$MARKET_DATA_URL"; do
+  o="$(origin_of "$url")"
+  if [ -n "$o" ]; then
+    CSP_CONNECT="$CSP_CONNECT $o"
+  fi
+done
+# The single quotes are part of the header value (CSP keywords), not shell
+# quoting: SC2089/SC2090 do not apply.
+# shellcheck disable=SC2089
+QUANTRA_CSP="default-src 'self'; script-src ${CSP_SCRIPT}; style-src 'self' 'unsafe-inline'; img-src ${CSP_IMG}; font-src 'self' data:; connect-src ${CSP_CONNECT}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
+# ── 3. nginx reverse-proxy conf ──────────────────────────────────────────────
 # Substitute ONLY the proxy targets so nginx's own $-variables ($uri, $host,
 # $remote_addr, …) in the template survive untouched.
-export ORCHESTRATOR_PROXY_TARGET MD_PROXY_TARGET
+# shellcheck disable=SC2090
+export ORCHESTRATOR_PROXY_TARGET MD_PROXY_TARGET QUANTRA_CSP
 # shellcheck disable=SC2016  # the literal variable list is intended
-envsubst '${ORCHESTRATOR_PROXY_TARGET} ${MD_PROXY_TARGET}' \
+envsubst '${ORCHESTRATOR_PROXY_TARGET} ${MD_PROXY_TARGET} ${QUANTRA_CSP}' \
   < /etc/nginx/templates-quantra/nginx.conf \
   > /etc/nginx/conf.d/default.conf
 
 echo "[quantra-portal] wrote ${CONFIG_PATH}: orchestratorUrl='${ORCHESTRATOR_URL}' marketDataUrl='${MARKET_DATA_URL}' defaultAsOf=${DEFAULT_AS_OF_JSON} analytics=${GA_LOG}"
+echo "[quantra-portal] Content-Security-Policy: ${QUANTRA_CSP}"
 echo "[quantra-portal] reverse-proxy /v1/ + /auth/ -> ${ORCHESTRATOR_PROXY_TARGET}; /_md/ -> ${MD_PROXY_TARGET}"
