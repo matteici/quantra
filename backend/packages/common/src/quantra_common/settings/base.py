@@ -14,8 +14,9 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Final
+from urllib.parse import unquote, urlsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -237,11 +238,59 @@ class Settings(BaseSettings):
     def require_postgres_dsn_admin(self) -> str:
         return _require(self.postgres_dsn_admin, "POSTGRES_DSN_ADMIN")
 
+    def dsns_with_default_passwords(self) -> list[str]:
+        """Env names of the configured DSNs that use a public default password.
+
+        The shipped examples and compose fallbacks use ``quantra``/``quantra``
+        and ``<role>``/``<role>``; the installers generate random ones.
+        """
+
+        dsns = {
+            "POSTGRES_DSN_APP_RW": self.postgres_dsn_app_rw,
+            "POSTGRES_DSN_APP_RO": self.postgres_dsn_app_ro,
+            "POSTGRES_DSN_MD_RW": self.postgres_dsn_md_rw,
+            "POSTGRES_DSN_MD_RO": self.postgres_dsn_md_ro,
+            "POSTGRES_DSN_ADMIN": self.postgres_dsn_admin,
+        }
+        return [name for name, dsn in dsns.items() if dsn and _has_default_password(dsn)]
+
+    @model_validator(mode="after")
+    def _forbid_default_passwords_in_production(self) -> Settings:
+        """Refuse to start with a public default database password in prod."""
+
+        if self.env is Environment.PROD:
+            weak = self.dsns_with_default_passwords()
+            if weak:
+                msg = (
+                    f"{', '.join(weak)} use(s) a public default password, which is "
+                    "forbidden when ENV=prod. Set random role passwords "
+                    "(backend/scripts/set_role_passwords.py) and update the DSNs."
+                )
+                raise ValueError(msg)
+        return self
+
     def require_md_service_url(self) -> str:
         return _require(self.md_service_url, "MD_SERVICE_URL")
 
     def require_engine_grpc_addr(self) -> str:
         return _require(self.engine_grpc_addr, "ENGINE_GRPC_ADDR")
+
+
+_DEFAULT_PASSWORDS: Final[frozenset[str]] = frozenset({"quantra", "postgres", "password"})
+
+
+def _has_default_password(dsn: str) -> bool:
+    """True when the DSN's password is a shipped default (or equals the user)."""
+
+    try:
+        parts = urlsplit(dsn)
+    except ValueError:
+        return False
+    if parts.password is None:
+        return False
+    password = unquote(parts.password)
+    user = unquote(parts.username or "")
+    return password == user or password in _DEFAULT_PASSWORDS
 
 
 def _require(value: str | None, name: str) -> str:

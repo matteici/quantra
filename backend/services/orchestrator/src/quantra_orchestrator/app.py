@@ -210,6 +210,20 @@ def _open_md_client(app_: FastAPI, cfg: OrchestratorSettings, owned: _LifespanOw
     owned.md_transport = transport
 
 
+def _warn_default_passwords(cfg: OrchestratorSettings) -> None:
+    weak = cfg.dsns_with_default_passwords()
+    if weak:
+        _log.warning(
+            "orchestrator.db.default_passwords",
+            banner=(
+                "Database roles use the public default passwords. Generate "
+                "random ones (deploy/install.sh does for a new .env; for an "
+                "existing install run backend/scripts/set_role_passwords.py)."
+            ),
+            dsns=weak,
+        )
+
+
 async def _dispose_lifespan_owned(app_: FastAPI, owned: _LifespanOwned) -> None:
     if owned.engine_client is not None:
         await owned.engine_client.close()
@@ -346,6 +360,7 @@ def create_app(
                 ),
                 allowed_hosts=cfg.allowed_host_names() or ["(IP addresses and localhost)"],
             )
+        _warn_default_passwords(cfg)
         owned = _LifespanOwned()
         _open_app_engines(app_, cfg, owned)
         _wire_api_key_lookup(app_)
