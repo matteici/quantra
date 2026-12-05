@@ -82,6 +82,13 @@ jobs:
       - name: Pytest
         run: uv run pytest
 
+      # Known vulnerabilities in the locked runtime and dev dependencies
+      # (the workspace members themselves are skipped).
+      - name: Dependency audit (pip-audit)
+        run: |
+          uv export --frozen --all-packages --no-emit-workspace --no-hashes > "$RUNNER_TEMP/requirements.txt"
+          uvx --from 'pip-audit>=2.7' pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt"
+
   frontend:
     name: frontend (lint + types + tests + build)
     needs: changes
@@ -102,6 +109,14 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Production dependencies only (what ships in the portal bundle). The
+      # level is critical while the two react-router advisories that only v7
+      # fixes remain (not exploitable here: client-side rendering, no
+      # navigation to user-supplied paths; see SECURITY-TODO.md S3). Raise it
+      # to high once the portal is on react-router 7.
+      - name: Dependency audit (npm, production)
+        run: npm audit --omit=dev --audit-level=critical
 
       - name: Lint
         run: npm run lint
