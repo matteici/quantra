@@ -96,6 +96,8 @@ services:
   # (github.com/joseprupi/quantraserver), gRPC on :50051 inside the network.
   # An empty QUANTRA_ENGINE_COMMAND keeps the image's own entrypoint.
   quantra-engine:
+    networks:
+      - engine
     image: ${QUANTRA_ENGINE_IMAGE:-ghcr.io/joseprupi/quantra-server:0.17.5}
     # The engine image is published for amd64 only; arm64 hosts run it
     # under emulation.
@@ -216,6 +218,9 @@ services:
   # resolution). Reached by the orchestrator, and by the browser through the
   # portal at /_md/.
   market_data:
+    networks:
+      - default
+      - edge
     build:
       context: ./backend
       dockerfile: services/market_data/Dockerfile
@@ -240,6 +245,10 @@ services:
   # orchestrator: the Quantra API (OpenAPI docs at /docs). Single-user mode
   # (AUTH_MODE=single_user): no login, every caller is the same implicit user.
   orchestrator:
+    networks:
+      - default
+      - engine
+      - edge
     build:
       context: ./backend
       dockerfile: services/orchestrator/Dockerfile
@@ -363,6 +372,9 @@ services:
   # `docker compose up -d --scale runner=2` (up to four within the database
   # connection limits). No published port.
   runner:
+    networks:
+      - default
+      - engine
     image: quantra-orchestrator:local
     command: ["python", "-m", "quantra_orchestrator.runner"]
     environment:
@@ -486,6 +498,9 @@ services:
   # it: `docker compose up -d --scale ofelia=0` and refresh data by hand (see
   # docs/market-data-sources.md).
   ofelia:
+    # Talks to Docker through the socket only: no network at all, so a
+    # compromise of the scheduler cannot reach the database or the engine.
+    network_mode: "none"
     image: mcuadros/ofelia:0.3@sha256:75c3a3d7ddeb99bc1545a4955155019f0444f6e6d6f812f4e3304bfae8e67304
     container_name: ${OFELIA_CONTAINER_NAME:-quantra-ofelia}
     command: ["daemon", "--docker"]
@@ -584,6 +599,8 @@ services:
   # /auth/ to the orchestrator and /_md/ to market_data, so the browser talks
   # to one origin.
   portal:
+    networks:
+      - edge
     build:
       context: ./frontend
       additional_contexts:
@@ -614,6 +631,19 @@ services:
 volumes:
   postgres_data:
 
+# Network segments (SECURITY-TODO.md S4):
+#   default  every service but the engine and the portal; has internet egress,
+#            which the ingest jobs need (ofelia attaches each job it runs to
+#            this one network).
+#   engine   internal (no egress): the pricing engine, reachable only by the
+#            orchestrator and the runner. The engine has no authentication.
+#   edge     the portal with the two services it proxies to. The portal (the
+#            browser-facing nginx) cannot reach Postgres or the engine.
 networks:
   default:
     name: ${QUANTRA_NET_NAME:-quantra-net}
+  engine:
+    name: ${QUANTRA_NET_NAME:-quantra-net}-engine
+    internal: true
+  edge:
+    name: ${QUANTRA_NET_NAME:-quantra-net}-edge

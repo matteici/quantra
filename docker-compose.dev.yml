@@ -16,6 +16,11 @@ services:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
 
   quantra-engine:
+    # The engine's own network is internal (no published ports); join the
+    # default network too so the loopback port below can be published.
+    networks:
+      - default
+      - engine
     ports:
       - "127.0.0.1:${QUANTRA_ENGINE_HOST_PORT:-50051}:50051"
 

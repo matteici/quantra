@@ -7,7 +7,10 @@ the portal and the API; it must never move these. Every compose file is
 rendered with BIND_ADDR=0.0.0.0 (the setting someone uses to share the portal)
 and every published port of an internal service must still be loopback.
 
-Also refuses POSTGRES_HOST_AUTH_METHOD=trust (password-less database access).
+Also refuses POSTGRES_HOST_AUTH_METHOD=trust (password-less database access),
+and checks the network segmentation of the root and release stacks: the
+engine only on internal networks, the portal sharing no network with Postgres
+or the engine, and the scheduler (Docker socket holder) with no network.
 
 Usage: python3 .github/scripts/check-internal-ports.py   (from the repository root)
 """
@@ -72,16 +75,49 @@ def problems(files: list[Path]) -> list[str]:
     return found
 
 
+SEGMENTED = [
+    [ROOT / "docker-compose.yml"],
+    [ROOT / "deploy" / "docker-compose.release.yml"],
+]
+
+
+def segmentation(files: list[Path]) -> list[str]:
+    """The engine sits only on internal networks; the portal shares none with
+    Postgres or the engine; the scheduler has no network."""
+
+    label = " + ".join(str(f.relative_to(ROOT)) for f in files)
+    cfg = render(files)
+    nets = cfg.get("networks", {})
+    svcs = cfg.get("services", {})
+
+    def on(name: str) -> set[str]:
+        return set((svcs.get(name, {}).get("networks") or {}).keys())
+
+    found: list[str] = []
+    for net in on("quantra-engine"):
+        if not nets.get(net, {}).get("internal"):
+            found.append(f"{label}: quantra-engine is on non-internal network {net!r}")
+    for other in ("postgres", "quantra-engine"):
+        shared = on("portal") & on(other)
+        if shared:
+            found.append(f"{label}: portal shares {sorted(shared)} with {other}")
+    if svcs.get("ofelia", {}).get("network_mode") != "none":
+        found.append(f"{label}: ofelia must run with network_mode: none")
+    return found
+
+
 def main() -> int:
     errors: list[str] = []
     for files in STACKS:
         errors += problems(files)
+    for files in SEGMENTED:
+        errors += segmentation(files)
     if errors:
         print("internal ports: FAIL", file=sys.stderr)
         for e in errors:
             print(f"  {e}", file=sys.stderr)
         return 1
-    print(f"internal ports: OK ({len(STACKS)} stacks, BIND_ADDR=0.0.0.0)")
+    print(f"internal ports + segmentation: OK ({len(STACKS)} stacks, BIND_ADDR=0.0.0.0)")
     return 0
 
 

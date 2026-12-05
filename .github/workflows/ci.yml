@@ -150,7 +150,7 @@ jobs:
       - name: Release compose mirrors the root compose
         run: python3 .github/scripts/check-compose-parity.py
 
-      - name: Database, engine and market data are published on loopback only
+      - name: Internal services on loopback only, networks segmented
         run: python3 .github/scripts/check-internal-ports.py
 
       - name: Shellcheck
