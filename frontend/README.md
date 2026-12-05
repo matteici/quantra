@@ -31,11 +31,11 @@ The simplest way is the whole platform from the repository root
 (`docker compose up -d`), which builds this portal into an nginx image; see
 [docs/install.md](../docs/install.md).
 
-For portal development against a running API (Node 20):
+For portal development against a running API (Node 20.19 or later):
 
 ```bash
 npm ci
-npm run dev     # http://localhost:5173
+npm run dev     # http://localhost:5173, loopback only (add `-- --host` to share it)
 ```
 
 The dev server calls the API at `http://localhost:8080` and the market-data

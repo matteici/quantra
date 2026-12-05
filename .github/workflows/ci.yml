@@ -118,6 +118,11 @@ jobs:
       - name: Dependency audit (npm, production)
         run: npm audit --omit=dev --audit-level=critical
 
+      # Dev tooling (vite, vitest, eslint) runs on developer machines and in
+      # CI: no critical advisories there either.
+      - name: Dependency audit (npm, all)
+        run: npm audit --audit-level=critical
+
       - name: Lint
         run: npm run lint
 

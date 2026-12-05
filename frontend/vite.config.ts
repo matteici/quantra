@@ -14,10 +14,15 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    // Loopback only: the dev server serves the source tree and has had
+    // file-read advisories. Run `npm run dev -- --host` to share it on a LAN.
+    host: '127.0.0.1',
     watch: {
       ignored: ['**/scripts/.venv/**', '**/node_modules/**', '**/dist/**', '**/tmp/**'],
     },
+  },
+  preview: {
+    host: '127.0.0.1',
   },
   build: {
     outDir: 'dist',
