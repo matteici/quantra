@@ -60,6 +60,27 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
 - **Done when:** `npm audit --omit=dev` reports 0 high/critical, and lint,
   typecheck, vitest and build pass.
 
+### [ ] S13. Cap engine work parameters in the orchestrator (platform side of E1)
+- **Problem:** the engine has no upper bounds on several work-size fields (see
+  E1), and the orchestrator forwards them from the public API:
+  - `POST /v1/validate-vol-surface`: the `simulation` block (engine
+    `MonteCarloSpec`: `paths`, `steps_per_year`) is passed through verbatim
+    (`api/equity_vol.py:24,904`, `api/equity_vol_models.py:226`).
+  - Swaption pricing: `lattice_steps` is checked only for `minimum=1`
+    (`pricing/_translator.py:4296`).
+  - Vol-surface sampling: `max_points` is passed through
+    (`api/vol_tools.py:799-801`).
+  - Equity options: `binomial_steps` (`pricing/_fb_helpers.py:138`).
+  The route concurrency limit bounds how many such requests run at once, not
+  how large one is. A single request can use GBs of RAM or hold an engine
+  worker's only pricing thread for hours.
+- **Do:** add upper bounds (Pydantic `le=` / `int_value(..., maximum=)`), e.g.
+  paths ≤ 2^20, steps_per_year ≤ 365, lattice_steps ≤ 2000,
+  binomial_steps ≤ 5000, max_points ≤ 50000; and cap the counts of
+  expiries × strikes, series, queries and underlyings. Return 400 `invalid_input`.
+- **Done when:** a test per field shows an over-limit value gives 400 and
+  never reaches the engine.
+
 ---
 
 ## P2: traffic between services
@@ -169,6 +190,174 @@ Legend: **P1** fix first · **P2** next · **P3** hardening / housekeeping.
   `pip-audit` (on `uv export --frozen`) to `.github/workflows/ci.yml`.
   Dependabot is already configured.
 - **Done when:** CI fails on a new high/critical CVE in production dependencies.
+
+---
+
+## Engine (quantraserver, C++): fixes belong in the engine repo
+
+Reviewed fork `matteici/quantraserver` at 0.17.5 (read-only, 5 parallel
+reviewers, key claims checked by hand). Paths are relative to that repo.
+Context: each engine worker has **one pricing thread**
+(`server/sync_server.cpp:130`), so one slow request blocks every other request
+on that worker.
+
+### [ ] E1. Cap every request-controlled work size (P1)
+- **Problem:** these fields have no upper bound. Each one can OOM-kill a
+  worker (taking down every request in flight on it) or occupy it for hours:
+
+  | Field | Where | Check today |
+  |---|---|---|
+  | Monte Carlo `paths` | `src/decode/products/structured_note_mapper.cpp:27`, `src/evaluators/structured_note_evaluator.cpp:955`, `vol_surface_validation_evaluator.cpp:927`, `src/mc/path_engine.cpp:237` | `> 0` only |
+  | `steps_per_year` (whole grid built in memory) | `src/mc/time_grid.cpp:72-82` | `> 0` only |
+  | `binomial_steps` (O(N²)) | `src/evaluators/equity_option_evaluator.cpp:206` | `> 0` only |
+  | `lattice_steps` (HW tree / FD) | `src/evaluators/swaption_evaluator.cpp:422-433` | `> 0` only |
+  | `max_points` (the caller raises its own limit) | `sample_vol_surfaces_evaluator.cpp:104,242`, `bootstrap_curves_mapper.cpp:319`, `bootstrap_inflation_curves_mapper.cpp:111` | none |
+  | Vol calibration output grid (expiries × moneyness) | `vol_surface_calibration_evaluator.cpp:543-583,730` | none |
+  | Correlation series count (O(n³)) | `correlation_calibration_evaluator.cpp:297`, `src/decode/market/correlation_parser.cpp` | `>= 2` only |
+  | Commodity curve months/points (dense n² matrix, n³ solve) | `src/commodities/commodity_curve_build.cpp:779-792` | none |
+  | Vol grids, queries, periods, structured-note underlyings/notes | `vol_surface_parsers.cpp`, query loops, `commodity_periods.cpp`, `structured_note_mapper.cpp:316,806` | none |
+- **Do:** add absolute server-side ceilings at decode time (follow the
+  `kMaxSchedulePeriods = 50000` pattern in `schedule_parser.cpp:12` and the
+  tree-steps clamp in `callable_fixed_rate_bond_mapper.cpp:48`). Also cap
+  combined work (notes × runs × paths × steps).
+- **Done when:** a test per field shows an over-limit request gets
+  INVALID_ARGUMENT before any allocation.
+
+### [ ] E2. Make the time budget actually stop long work (P1)
+- **Problem:** the image sets `QUANTRA_REQUEST_BUDGET_MS=35000`, but
+  `budget.check()` is called only in a few places
+  (`src/transport/product_endpoint.h:182,211`, a few market files). There
+  are no checkpoints in the commodity build, the SSVI/swaption calibrators,
+  correlation calibration, curve bootstrap, sample_vol_surfaces, the FRA,
+  equity-option or inflation evaluators, or inside QuantLib tree/lattice
+  engines. `QuantraDeadlineExceeded` derives from `std::exception` and is
+  swallowed by catch-alls (`bootstrap_curves_evaluator.cpp:138`,
+  `sample_vol_surfaces_evaluator.cpp:949`), so the loop keeps going. With
+  the env var unset and no client deadline, the budget is unlimited
+  (`call_data_base.h:49-55`).
+- **Do:** add `budget.check()` in every loop over items, expiries, paths
+  batches and iterations; rethrow `QuantraDeadlineExceeded` before generic
+  catches; give the budget a non-zero compiled-in default.
+- **Done when:** a request built to run past the budget returns
+  DEADLINE_EXCEEDED within budget + small slack, on every RPC.
+
+### [ ] E3. Engine network exposure and auth (P1, ties to S4/S5)
+- **Problem:** gRPC uses `InsecureServerCredentials()` with no auth
+  (`server/sync_server.cpp:126`). Envoy listens on `0.0.0.0` with a `/` route
+  (`scripts/envoy_config.py:355,372`). Quantra's compose sets
+  `QUANTRA_SERVER_BIND_HOST=0.0.0.0` (`docker-compose.yml:105`). The JSON
+  server (Crow) binds 0.0.0.0 with no auth (`jsonserver/server.cpp:971`).
+  Any container on the network can call every RPC directly.
+- **Do:** platform side: put the engine only on the internal network (S4).
+  Engine side: an optional shared-token or mTLS check in Envoy; keep workers
+  on loopback; document that the JSON server must never be published.
+- **Done when:** only the orchestrator and runner can reach 50051, and
+  unauthenticated calls are refused once the token option exists.
+
+### [ ] E4. Bound the JSON gateway's input (P2)
+- **Problem:** the 10 MB cap is checked after Crow has read the whole body
+  (`jsonserver/server.cpp:204,210`; Crow's default max payload is unlimited).
+  JSON goes into `flatbuffers::Parser::Parse` with no nesting-depth limit
+  (`clients/cpp/src/json_parser.cpp:144`), a possible stack overflow
+  (UNVERIFIED).
+- **Do:** set Crow's payload limit to 10 MB; reject nesting depth > 64
+  before parsing.
+
+### [ ] E5. Truncate error text and rotate logs (P2)
+- **Problem:** `e.what()` is logged and returned without a length cap
+  (`call_data_base.h:199-231`). For example, an 8 MiB `model_id` becomes
+  `"Model not found: " + modelId` (`calibrate_swaption_model_mapper.cpp:53,74`).
+  Worker logs are append-only with no rotation (`scripts/quantra:108-110`),
+  so repeating this fills the disk. Status text and gRPC details are
+  returned verbatim to callers by the JSON gateway
+  (`clients/cpp/src/quantra_client.cpp:140-175`).
+- **Do:** truncate to about 1 KB in logs and statuses; cap identifier
+  length in `requireNonEmptyString`; add logrotate or a size cap.
+
+### [ ] E6. Reject NaN/Inf consistently (P2)
+- **Problem:** positivity checks written as `v <= 0.0` let NaN through
+  (`src/decode/market/vol_surface_parsers.cpp:119,824,1230,1340,1858,1921`);
+  inline curve rates and prices are not checked for finiteness
+  (`term_structure_point_parser.cpp:89,145,180,245,313,367,450`). In the SSVI
+  calibrator, `price = +inf` passes (`src/market/ssvi_calibrator.cpp:450`),
+  which can produce NaN and hand it to `std::sort` (undefined behaviour,
+  `:305`). A sort on unvalidated strikes has the same issue
+  (`weighted_andreasen_huge.cpp:312`).
+- **Do:** use `requireFinite` / `requirePositive` from
+  `common/request_validation.h` everywhere; write checks as `!(v > 0.0)`.
+
+### [ ] E7. Run the container as non-root and slim the runtime image (P2)
+- **Problem:** the Dockerfile has no `USER`, so the entrypoint, workers,
+  JSON server and Envoy all run as root. The runtime image includes
+  `libboost-all-dev` and a floating `PyYAML>=5.0`.
+- **Do:** add a non-root user; install Boost runtime libraries only; pin PyYAML.
+
+### [ ] E8. Supply chain (P2)
+- **Problem:** Envoy and QuantLib are downloaded without SHA-256
+  verification (`Dockerfile:52-110`); gRPC and FlatBuffers are cloned by
+  mutable tag; base images use floating tags (`debian:bookworm`,
+  `-slim`); GitHub Actions are pinned to major versions, not SHAs; the
+  CI image tag is mutable.
+- **Do:** pin checksums, commit SHAs, image digests and action SHAs. Check
+  gRPC 1.60.0 and Envoy 1.28.0 against current CVEs and support windows
+  (Envoy 1.28 is likely past end of life).
+
+### [ ] E9. Compiler hardening and sanitizers (P3)
+- **Problem:** `CMakeLists.txt:8-10` has only `-Wreturn-type -fPIC` / `-O3`.
+- **Do:** add `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie
+  -Wl,-z,relro,-z,now`; add an ASan/UBSan test job; add a FlatBuffers
+  fuzz target for each request type.
+
+### [ ] E10. Robustness fixes (P3)
+- `call_data_base.h:98-101`: `RequestId` and `make_shared` run before the
+  `try`, so a `bad_alloc` there escapes and terminates the process.
+- `server/sync_server.cpp:136`: `server_` is used without a null check
+  after `BuildAndStart`.
+- `sample_vol_surfaces_evaluator.cpp:154` and `grid_utils.cpp:124`:
+  `7 * stepNumber` overflows an int (UB); compute in 64-bit and bound
+  `step_number`.
+- `request_budget.h:59` / `call_data_base.h:53`: the budget ceiling can
+  overflow, and `strtol` has no ERANGE check.
+- `calendar_advance_mapper.cpp:22`: an omitted `tenor_number` silently
+  becomes 0 days, and values are not range-checked.
+- `common/enum_convert.cpp:124-238`: out-of-range enums give 500 instead
+  of 400.
+- Missing null checks on vector elements
+  (`term_structure_parser.cpp:106,183,248,317`,
+  `calendar_override_parser.cpp:20,37`, `swaption_mapper.cpp:52`,
+  `commodity_curve_build_mapper.cpp:433`). These are defensive only if
+  FlatBuffers never returns null for an element.
+- `commodity_swap.cpp:346`: an unbounded `while` loop; reuse the 3660-day
+  floor from `pricingDaysBefore`.
+
+### [ ] E11. Write down the single-thread rule (P3)
+- QuantLib `Settings::evaluationDate`, `IndexManager` fixings and calendar
+  holiday overrides (`common/calendar_overrides.cpp:112-126`) are
+  process-wide. Requests stay isolated only because of the guards
+  (`product_endpoint.h:154-163`) and the single pricing thread.
+  `curve_cache.h` has no mutex.
+- **Do:** state this rule in the code, add a test that fails if a second
+  pricing thread is introduced, and add locks before any thread pool.
+
+### [ ] E12. Trim the unauthenticated metadata (P3)
+- `/meta` and `/status` (`meta_handler.h:61-111`, `jsonserver/server.cpp:536-620`)
+  expose the git SHA, dependency versions and endpoint list. This is fine
+  on a private network; restrict it if the engine is ever exposed.
+
+### Engine: checked and fine
+- Every request is checked with `Verify()` before it is read
+  (`call_data_base.h:140`), and replies are verified too. Messages are
+  capped at 8 MiB.
+- Handler exceptions are caught (`call_data_base.h:196-268`). There is no
+  `assert`, `abort` or `std::thread` in decode, evaluators or mc.
+- Strict ISO date parsing; invalid dates give 400.
+- Schedules are capped at 50000 periods, tree steps on callable bonds at
+  2000, and sample paths at 100.
+- Caches are bounded LRUs with mutexes and SHA-256 keys; the cache key
+  covers every input, so no data mixes across requests. EvalDate and
+  fixings guards reset global QuantLib state per request.
+- No CORS, no file-serving routes; the Envoy admin interface is on loopback.
+- No request data reaches file, system, environment or network calls.
 
 ---
 
