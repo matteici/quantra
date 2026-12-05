@@ -882,3 +882,54 @@ def test_sample_trace_capture_off_writes_nothing(headers: dict[str, str]) -> Non
         )
     assert resp.status_code == 200, resp.text
     assert _trace_inserts(rw) == []
+
+
+@pytest.mark.parametrize(
+    ("grid_options", "field"),
+    [
+        ({"options": {"max_points": 10_000_000}}, "options.max_points"),
+        (
+            {
+                "expiry_grid": {
+                    "grid_type": "RangeGrid",
+                    "grid": {
+                        "start_date": "2026-01-01",
+                        "end_date": "2027-01-01",
+                        "step_number": 400_000_000,
+                        "step_time_unit": "Weeks",
+                    },
+                }
+            },
+            "grid.step_number",
+        ),
+    ],
+)
+def test_sample_refuses_oversized_grids_before_the_engine(
+    headers: dict[str, str], grid_options: dict[str, Any], field: str
+) -> None:
+    """The engine takes the caller's max_points as its grid limit, and multiplies
+    step_number in 32-bit ints: both are bounded here."""
+
+    engine = _FakeEngine(response=_sample_response())
+    with _client(engine, _FakeMd()) as client:
+        resp = client.post(
+            "/v1/vol-surfaces/sample",
+            headers=headers,
+            json={
+                "pricing": _pricing(),
+                "queries": [
+                    {
+                        "vol_id": "USD-ATM",
+                        "surface_type": "Swaption",
+                        "strike_grid": {"axis": "AbsoluteStrike", "strikes": [0.03]},
+                        "swap_index_id": "EUR_SWAP_6M",
+                        "discounting_curve_id": "USD-OIS",
+                        "forwarding_curve_id": "USD-OIS",
+                        **grid_options,
+                    }
+                ],
+            },
+        )
+    assert resp.status_code == 422, resp.text
+    assert field in resp.text
+    assert engine.calls == []

@@ -331,6 +331,7 @@ from quantra_orchestrator.pricing.vol_cell_quotes import (
     scan_vol_surface_cells,
     substitute_vol_surface_cells,
 )
+from quantra_orchestrator.work_limits import MAX_LATTICE_STEPS
 
 # ---------------------------------------------------------------------------
 # Structural typing — the resolved shapes the translator reads
@@ -4293,7 +4294,11 @@ def _apply_hull_white(swaption_model: SwaptionModelSpecT, config: Mapping[str, A
         ModelParamMode, config.get("param_mode"), ModelParamMode.Explicit, "param_mode"
     )
     swaption_model.latticeSteps = int_value(
-        config.get("lattice_steps"), 50, "lattice_steps", minimum=1
+        config.get("lattice_steps"),
+        50,
+        "lattice_steps",
+        minimum=1,
+        maximum=MAX_LATTICE_STEPS,
     )
     if swaption_model.paramMode == ModelParamMode.Explicit:
         # Absent parameters keep the schema values (they are only starting

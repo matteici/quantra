@@ -706,3 +706,31 @@ def test_forwards_from_the_table_fall_back_to_the_index_close(
     assert inputs["spot"] == 24020.5
     assert inputs["spot_from"] == "index_close:USD.EQ.INDEX.NDX.1D.LEVEL@2026-09-30"
     assert engine.request()["pricing"]["quotes"][0]["value"] == 24020.5
+
+
+@pytest.mark.parametrize(
+    "simulation",
+    [{"paths": 2**28, "seed": 7}, {"paths": 512, "steps_per_year": 4294967295}],
+)
+def test_validate_refuses_oversized_simulation_before_the_engine(
+    simulation: dict[str, Any],
+) -> None:
+    """One validation with 2**28 paths would allocate tens of GB in the engine."""
+
+    engine = _Engine(_VALIDATION)
+    grid = SURFACE["vol_surface_spec"]["payload"]
+    body = _market(surface={"kind": "BlackVolSpec", "payload": grid}, simulation=simulation)
+    with _client(engine) as client:
+        resp = client.post("/v1/validate-vol-surface", json=body, headers=H)
+    assert resp.status_code == 422, resp.text
+    assert "must be at most" in resp.text
+    assert engine.calls == []
+
+
+def test_calibrate_refuses_oversized_output_grid_before_the_engine() -> None:
+    engine = _Engine(SURFACE)
+    body = _market(output_grid={"strikes_as_moneyness": [1.0] * 5000})
+    with _client(engine) as client:
+        resp = client.post("/v1/calibrate-vol-surface", json=body, headers=H)
+    assert resp.status_code == 422, resp.text
+    assert engine.calls == []

@@ -181,6 +181,7 @@ from quantra_orchestrator.tracing import (
     serialize_fb_object,
     start_trace,
 )
+from quantra_orchestrator.work_limits import MAX_GRID_POINTS, MAX_RANGE_STEP_NUMBER
 
 router = APIRouter(prefix="/v1", tags=["vol-tools"])
 
@@ -721,6 +722,11 @@ def _date_grid_spec_from_obj(obj: dict[str, Any]) -> DateGridSpecT:
         rng.endDate = str(end) if isinstance(end, str) and end else None
         step_n = body.get("step_number", body.get("stepNumber", 1))
         rng.stepNumber = int(step_n) if isinstance(step_n, (int, float)) else 1
+        if not 1 <= rng.stepNumber <= MAX_RANGE_STEP_NUMBER:
+            raise VolToolInvalidRequestError(
+                reason=f"step_number must be between 1 and {MAX_RANGE_STEP_NUMBER}.",
+                details=[{"field": "grid.step_number", "value": step_n}],
+            )
         step_unit = str(body.get("step_time_unit") or body.get("stepTimeUnit") or "Months")
         if step_unit not in _TIME_UNIT_BY_NAME:
             raise VolToolInvalidRequestError(
@@ -798,6 +804,13 @@ def _query_options_from_obj(obj: dict[str, Any]) -> QueryOptionsT:
     opt = QueryOptionsT()
     max_points = obj.get("max_points", obj.get("maxPoints"))
     if isinstance(max_points, (int, float)) and not isinstance(max_points, bool):
+        if max_points > MAX_GRID_POINTS:
+            # The engine takes the caller's max_points as its own grid limit;
+            # without this ceiling one request could ask for any grid size.
+            raise VolToolInvalidRequestError(
+                reason=f"max_points must be at most {MAX_GRID_POINTS}.",
+                details=[{"field": "options.max_points", "value": max_points}],
+            )
         opt.maxPoints = int(max_points)
     allow = obj.get("allow_extrapolation", obj.get("allowExtrapolation"))
     if isinstance(allow, bool):

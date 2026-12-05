@@ -15,10 +15,11 @@ from datetime import date
 from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from quantra_orchestrator.api.vol_tools_models import IndexInput
 from quantra_orchestrator.pricing.equity_options.models import CurveRef
+from quantra_orchestrator.work_limits import check_output_grid, check_simulation
 
 FitMethod = Literal["AndreasenHuge", "SviPerExpiry", "Ssvi"]
 QuoteWeighting = Literal["Uniform", "Vega", "BidAsk"]
@@ -128,6 +129,13 @@ class CalibrateSurfaceRequest(EquityVolMarket):
     output_grid: dict[str, Any] | None = Field(
         default=None, description="Engine ``VolSurfaceOutputGrid``."
     )
+
+    @field_validator("output_grid")
+    @classmethod
+    def _bounded_output_grid(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        check_output_grid(value)
+        return value
+
     vol_surface_id: str | None = Field(
         default=None, description="Id of the returned spec; default ``<id>_VOL``."
     )
@@ -226,6 +234,13 @@ class ValidateSurfaceRequest(EquityVolMarket):
     simulation: dict[str, Any] | None = Field(
         default=None, description="Engine ``MonteCarloSpec``."
     )
+
+    @field_validator("simulation")
+    @classmethod
+    def _bounded_simulation(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        check_simulation(value)
+        return value
+
     bands: dict[str, Any] | None = Field(
         default=None, description="Engine ``VolSurfaceValidationBands``."
     )

@@ -181,7 +181,14 @@ def require_enum(
     return enum_value(enum_cls, value, 0, field_name, allowed=allowed)
 
 
-def int_value(value: object, default: int, field_name: str, *, minimum: int | None = None) -> int:
+def int_value(
+    value: object,
+    default: int,
+    field_name: str,
+    *,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> int:
     """Read one integer field; absent → ``default``. A whole float (``2.0``) is accepted."""
 
     if value is None:
@@ -196,6 +203,8 @@ def int_value(value: object, default: int, field_name: str, *, minimum: int | No
         result = int(value)
     if minimum is not None and result < minimum:
         raise invalid(field_name, value, f"must be >= {minimum}")
+    if maximum is not None and result > maximum:
+        raise invalid(field_name, value, f"must be <= {maximum}")
     return result
 
 
