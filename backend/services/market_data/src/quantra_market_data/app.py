@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from quantra_common.http_guards import HostAllowlistMiddleware
 from quantra_common.logging import RequestIdMiddleware, configure_logging
 from quantra_market_data.db import md_engine_lifespan
 from quantra_market_data.middleware import enforce_read_only_api
@@ -51,13 +52,24 @@ def create_app(settings: MdServiceSettings | None = None) -> FastAPI:
         ],
     )
 
+    # Host allowlist runs inside the request-id middleware so its refusals
+    # carry an id. The portal proxies /_md/ to this service with the browser's
+    # Host, so a DNS-rebinding page is refused here as it is by the API.
+    app.add_middleware(HostAllowlistMiddleware, allowed_hosts=cfg.allowed_host_names())
     app.add_middleware(RequestIdMiddleware, settings=cfg)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["*"],
-    )
+    # No CORS by default: a wildcard Access-Control-Allow-Origin let any web
+    # page read the catalogue (user-imported series included) through the
+    # portal's /_md/ proxy. DEV_CORS_ORIGINS names exact origins for local
+    # development only.
+    cors_origins = cfg.cors_allow_origins()
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+        )
     app.middleware("http")(enforce_read_only_api)
 
     register_all(app)

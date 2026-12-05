@@ -227,6 +227,9 @@ services:
       <<: *runtime-env
       POSTGRES_DSN_MD_RO: *dsn-md-ro
       MD_SERVICE_PORT: "8082"
+      # Same host allowlist as the API: the portal forwards the browser's Host
+      # on /_md/, and dotted names not listed here are refused (DNS rebinding).
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       DEFAULT_SNAPSHOT_NAME: ${DEFAULT_SNAPSHOT_NAME:-PUBLIC_USD_EOD}
     depends_on:
       postgres:

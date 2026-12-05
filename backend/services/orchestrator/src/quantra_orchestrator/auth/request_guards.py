@@ -28,89 +28,17 @@ match no route.
 
 from __future__ import annotations
 
-import ipaddress
-import json
 from collections.abc import Callable, Iterable
-from typing import Any, Final
+from typing import Final
 from urllib.parse import urlsplit
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from quantra_common.logging import REQUEST_ID_STATE_KEY
+from quantra_common.http_guards import header_value as _header
+from quantra_common.http_guards import host_is_allowed
+from quantra_common.http_guards import send_json_error as _send_error
 
 _SAFE_METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"})
-
-
-def _header(scope: Scope, name: bytes) -> str | None:
-    for key, value in scope.get("headers", []):
-        if key.lower() == name:
-            try:
-                return str(value.decode("latin-1"))
-            except UnicodeDecodeError:
-                return None
-    return None
-
-
-async def _send_error(
-    scope: Scope,
-    send: Send,
-    *,
-    status: int,
-    code: str,
-    message: str,
-    headers: Iterable[tuple[bytes, bytes]] = (),
-) -> None:
-    state = scope.get("state")
-    request_id = state.get(REQUEST_ID_STATE_KEY) if isinstance(state, dict) else None
-    body: dict[str, Any] = {"error": message, "code": code}
-    if isinstance(request_id, str):
-        body["request_id"] = request_id
-    payload = json.dumps(body).encode()
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(payload)).encode()),
-                *headers,
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": payload})
-
-
-def _split_host(value: str) -> str:
-    """Host name of a ``Host`` header value (port and IPv6 brackets removed)."""
-
-    value = value.strip().lower()
-    if value.startswith("["):
-        end = value.find("]")
-        return value[1:end] if end > 0 else value
-    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
-
-
-def _is_ip_literal(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
-
-
-def host_is_allowed(host_header: str | None, allowed: frozenset[str]) -> bool:
-    """``True`` when a ``Host`` value cannot be a rebinding attack (or is configured)."""
-
-    if "*" in allowed:
-        return True
-    if not host_header:
-        return True  # HTTP/1.0 clients; browsers always send Host
-    host = _split_host(host_header).rstrip(".")
-    if host in allowed or _is_ip_literal(host):
-        return True
-    if "." not in host:
-        return True  # localhost, container names: not resolvable by an attacker
-    return host.endswith(".localhost")
 
 
 def _origin_matches(origin: str, host_header: str | None, trusted: frozenset[str]) -> bool:

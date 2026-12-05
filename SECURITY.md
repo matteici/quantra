@@ -34,7 +34,13 @@ Quantra is built to run on your own machine for one person.
   `127.0.0.1`. Only the portal (5173) and the API (8080) are published.
   Postgres, the engine (gRPC, no authentication) and the market-data service
   are reachable only inside the Docker network unless you add
-  `docker-compose.dev.yml`, which publishes them on `BIND_ADDR` too.
+  `docker-compose.dev.yml`, which publishes them on `127.0.0.1` only, whatever
+  `BIND_ADDR` says (CI checks this). Use an SSH tunnel to reach them from
+  another machine.
+- **Market data reads** (`/_md/` on the portal) are authorised by the API
+  first, so `AUTH_MODE=api_key` applies to them as it does to `/v1/`. The
+  market-data service sends no CORS headers and refuses DNS-rebinding host
+  names (same `ALLOWED_HOSTS` as the API).
 - **Database passwords** come from `.env` (`POSTGRES_PASSWORD`,
   `POSTGRES_APP_RW_PASSWORD`, `POSTGRES_APP_RO_PASSWORD`,
   `POSTGRES_MD_RW_PASSWORD`, `POSTGRES_MD_RO_PASSWORD`). The defaults are

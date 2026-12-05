@@ -11,13 +11,13 @@ their defaults). They apply to both `docker-compose.yml` and
 | `BIND_ADDR` | `127.0.0.1` | Address every published port binds to. See [SECURITY.md](../SECURITY.md) before changing it. |
 | `PORTAL_HOST_PORT` | `5173` | Portal. |
 | `ORCHESTRATOR_HOST_PORT` | `8080` | API. |
-| `POSTGRES_HOST_PORT`, `QUANTRA_ENGINE_HOST_PORT`, `MD_SERVICE_HOST_PORT` | `5432`, `50051`, `8082` | Published only with `docker-compose.dev.yml`. |
+| `POSTGRES_HOST_PORT`, `QUANTRA_ENGINE_HOST_PORT`, `MD_SERVICE_HOST_PORT` | `5432`, `50051`, `8082` | Published only with `docker-compose.dev.yml`, and always on `127.0.0.1` (not `BIND_ADDR`). |
 | `POSTGRES_PASSWORD` | `quantra` | Superuser `quantra`. Applied when the volume is first created. |
 | `POSTGRES_APP_RW_PASSWORD`, `POSTGRES_APP_RO_PASSWORD`, `POSTGRES_MD_RW_PASSWORD`, `POSTGRES_MD_RO_PASSWORD` | role name | Service roles; re-applied by `migrate` on every start. |
 | `POSTGRES_NOTES_PASSWORD` | empty | Creates the optional role `notes_rw` (read on `md.*`, owns schema `notes`) for an external service. Empty: no role. |
 | `POSTGRES_OPTION_QUOTES_PASSWORD` | empty | Creates the optional role `option_quotes_ro`, reader of a bring-your-own option-quote table `md.option_eod_quotes`. Empty: no role. |
 | `POSTGRES_DSN_OPTION_QUOTES` | empty | DSN the API uses for that table. Empty: `/v1/option-quotes/underlyings` answers 200 with `available: false` and `/sheet` answers 503; option sheets work. |
-| `ALLOWED_HOSTS` | empty | Comma-separated host names the API may be addressed by besides `localhost`, single-label names and IP addresses. **Set it when users reach the stack through a DNS name** (e.g. `quantra.example.com`); requests for any other dotted name get 403 `host_not_allowed`. `*` disables the check. |
+| `ALLOWED_HOSTS` | empty | Comma-separated host names the API and the market-data service (through the portal's `/_md/`) may be addressed by besides `localhost`, single-label names and IP addresses. **Set it when users reach the stack through a DNS name** (e.g. `quantra.example.com`); requests for any other dotted name get 403 `host_not_allowed`. `*` disables the check. |
 | `TRUSTED_ORIGINS` | empty | Extra browser origins allowed to send state-changing requests (a portal dev server on another port). Writes from any other origin get 403 `cross_origin_refused`. |
 | `MAX_REQUEST_BODY_BYTES` | `33554432` | Largest request body (413 `payload_too_large`). |
 | `MD_MAX_QUOTE_AGE_DAYS` | `10` | A quote whose latest value is older than this many days before the pricing date counts as missing (the error names its latest date). |
